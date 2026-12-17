@@ -22,6 +22,8 @@
 //   depthTex     render-resolution depth. MABA_TSR_DEPTH_MODE selects the convention:
 //                  0 window depth [0,1], 0 = near .. 1 = far, needs params.near / .far
 //                  1 reversed, infinite far (Unreal, Godot): linear z = near / d
+//                  2 the includer defines MABA_TSR_LINEAR_DEPTH(d), view distance from a depth sample
+//                    (Unity render pipelines: reversed depth with a finite far plane); depthRange is unused
 //   prevDepthTex previous frame's depth, same convention, at OUTPUT resolution (last frame's
 //                MabaTsrOut.depth; every render target of the pass must have the same size)
 //   velTex       RG: surface motion in UV units, current UV minus previous UV, unjittered
@@ -31,6 +33,19 @@
 //   jitter       this frame's jitter in render texels, the image content moved BY +jitter
 //   params       x unused, y depth tolerance (relative, 0.01), z reset (1 = ignore history), w clip gamma (1.25)
 //   depthRange   x = near, y = far (mode 0) / near (mode 1)
+// HDR INPUT: define MABA_TSR_ENCODE(c) to bring a linear HDR colour to a perceptual [0,1] range as it is read, and
+// decode hist / shown outside. Both are in the encoded range. The default is no change: LDR gamma input.
+// EDGES OF MOVING OBJECTS: MABA_TSR_DILATE 1 takes depth and motion from the nearest surface of the 2x2 block, not from
+// the nearest texel, so that the antialiased rim of an object moves with the object. Costs 3 more depth reads.
+// A CAMERA THAT MOVES FORWARD: the ground ahead comes nearer every frame, so a symmetric depth test drops its history every
+// frame (14 m/s at 30 fps with a tolerance of 1 %: everything nearer than 47 m). MABA_TSR_REJECT_HIDDEN 1 drops the history
+// only where a NEARER surface was seen last frame, the one thing that hides what is now visible, and it does so for resting
+// pixels too when that surface was moving: MabaTsrOut.depth is then negative where the surface moves, so prevDepthTex has
+// to be a signed float format. Use a tolerance of 0.05 with it and a small MABA_TSR_MOTION_K (0.1).
+// THIN LINES AT REST: the 2x2 texels around a pixel miss a line thinner than a texel in some jitter phases, and the clamp
+// then erases it from the history. MABA_TSR_STILL widens the clamp, in units of the encoded colour, for pixels that rest
+// (0.1 is good). It needs MABA_TSR_REJECT_HIDDEN, or what passes in front of a resting background leaves a trail.
+// MABA_TSR_HISTORY_CUBIC 1 reads the history with five taps instead of one: a moving picture stays a little sharper.
 // Rows: pixel row 0 / UV origin must be the same for every texture (MABA_TSR_Y_DOWN 1 for engines
 // whose screen rows run top to bottom: only affects the camera-only velocity rebuild).
 //==============================================================================================
@@ -64,12 +79,29 @@
 #ifndef MABA_TSR_Y_DOWN
 #define MABA_TSR_Y_DOWN 0
 #endif
+#ifndef MABA_TSR_ENCODE
+#define MABA_TSR_ENCODE(c) (c)
+#endif
+#ifndef MABA_TSR_DILATE
+#define MABA_TSR_DILATE 0
+#endif
+
+#ifndef MABA_TSR_REJECT_HIDDEN
+#define MABA_TSR_REJECT_HIDDEN 0
+#endif
+#ifndef MABA_TSR_STILL
+#define MABA_TSR_STILL 0.0
+#endif
+#ifndef MABA_TSR_HISTORY_CUBIC
+#define MABA_TSR_HISTORY_CUBIC 0
+#endif
 
 struct MabaTsrOut
 {
     float4 hist;    // new history: rgb colour, a = accumulated weight / MABA_TSR_WMAX
     float4 shown;   // the image to show (before the present sharpen)
     float  depth;   // this frame's depth (nearest render texel) at OUTPUT resolution: next frame's prevDepthTex
+                    // (negative where the surface moves, with MABA_TSR_REJECT_HIDDEN)
 };
 
 float3 MabaTsrToYCoCg(float3 c)
@@ -87,7 +119,9 @@ float3 MabaTsrFromYCoCg(float3 c)
 // View-space distance from a depth sample (only ratios matter).
 float MabaTsrLinearDepth(float d, float2 depthRange)
 {
-#if MABA_TSR_DEPTH_MODE == 1
+#if MABA_TSR_DEPTH_MODE == 2
+    return MABA_TSR_LINEAR_DEPTH(d);
+#elif MABA_TSR_DEPTH_MODE == 1
     return depthRange.x / max(d, 1e-7);
 #else
     float n = depthRange.x;
@@ -95,6 +129,28 @@ float MabaTsrLinearDepth(float d, float2 depthRange)
     return 2.0 * n * f / ((f + n) - (2.0 * d - 1.0) * (f - n));
 #endif
 }
+
+#if MABA_TSR_HISTORY_CUBIC
+// Catmull-Rom in five bilinear taps: the four corners of the usual nine weigh little and are left out.
+float4 MabaTsrCubic(Texture2D tex, SamplerState sampLinear, float2 pos, float4 info)
+{
+    float2 p1 = floor(pos - 0.5) + 0.5;
+    float2 f = pos - p1;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = 1.0 - w0 - w3;
+    float2 t0 = (p1 - 1.0) * info.zw;
+    float2 t12 = (p1 + w2 / w12) * info.zw;
+    float2 t3 = (p1 + 2.0) * info.zw;
+    float4 sum = tex.SampleLevel(sampLinear, t12, 0) * (w12.x * w12.y)
+               + tex.SampleLevel(sampLinear, float2(t0.x, t12.y), 0) * (w0.x * w12.y)
+               + tex.SampleLevel(sampLinear, float2(t3.x, t12.y), 0) * (w3.x * w12.y)
+               + tex.SampleLevel(sampLinear, float2(t12.x, t0.y), 0) * (w12.x * w0.y)
+               + tex.SampleLevel(sampLinear, float2(t12.x, t3.y), 0) * (w12.x * w3.y);
+    return saturate(sum / (w12.x * w12.y + (w0.x + w3.x) * w12.y + w12.x * (w0.y + w3.y)));
+}
+#endif
 
 MabaTsrOut MabaTsrResolve(
     Texture2D inputTex, Texture2D histTex, Texture2D depthTex, Texture2D prevDepthTex, Texture2D velTex,
@@ -123,7 +179,7 @@ MabaTsrOut MabaTsrResolve(
         [unroll] for (int dx = 0; dx <= 1; dx++)
         {
             int2 oi = cb + int2(dx, dy);
-            float3 c = inputTex.Load(int3(clamp(oi, int2(0, 0), lim), 0)).rgb;
+            float3 c = MABA_TSR_ENCODE(inputTex.Load(int3(clamp(oi, int2(0, 0), lim), 0)).rgb);
             float2 dd = float2(oi) + 0.5 - lp;
             float d2 = dot(dd, dd);
             float wn = max(1.0 - MABA_TSR_R * d2, 0.0);
@@ -148,6 +204,16 @@ MabaTsrOut MabaTsrResolve(
 
     int2 n = clamp(c0, int2(0, 0), lim);
     float depth = depthTex.Load(int3(n, 0)).r;
+#if MABA_TSR_DILATE
+    float nearest = MabaTsrLinearDepth(depth, depthRange);
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        int2 q = clamp(cb + int2(i & 1, i >> 1), int2(0, 0), lim);
+        float dq = depthTex.Load(int3(q, 0)).r;
+        float zq = MabaTsrLinearDepth(dq, depthRange);
+        if (zq < nearest) { nearest = zq; depth = dq; n = q; }
+    }
+#endif
     o.depth = depth;
     // The sky (reversed Z: depth 0, infinitely far) is NOT special-cased. It is reprojected like any surface (a point at
     // infinity only rotates with the camera), so it keeps its history. An early "no history for the sky" return makes every
@@ -183,9 +249,23 @@ MabaTsrOut MabaTsrResolve(
     float2 vel = uv - (pndc * 0.5 + 0.5);
 #endif
     float2 puv = uv - vel;
+    float disp = length(vel * region);                    // motion in render texels
+#if MABA_TSR_REJECT_HIDDEN
+    bool moves = disp > MABA_TSR_DEPTH_MOTION;
+    if (moves)
+        o.depth = -depth;
+#endif
     if (any(puv < 0.0) || any(puv > 1.0))
         return o;
-    float disp = length(vel * region);                    // motion in render texels
+#if MABA_TSR_REJECT_HIDDEN
+    float prevDepth = prevDepthTex.Load(int3(clamp(int2(puv * outInfo.xy), int2(0, 0), int2(outInfo.xy) - 1), 0)).r;
+    if (moves || prevDepth < 0.0)
+    {
+        float curLin = MabaTsrLinearDepth(depth, depthRange);
+        if (curLin - MabaTsrLinearDepth(abs(prevDepth), depthRange) > params.y * curLin)
+            return o;
+    }
+#else
     // Disocclusion, only where the pixel moves: the surface seen last frame at the reprojected
     // position must be at about the same view-space distance.
     if (disp > MABA_TSR_DEPTH_MOTION)
@@ -195,14 +275,22 @@ MabaTsrOut MabaTsrResolve(
         if (abs(prevLin - curLin) > params.y * curLin)
             return o;
     }
+#endif
 
     float3 mean = m1 * 0.25;
     float3 sigma = sqrt(max(m2 * 0.25 - mean * mean, 0.0));
     float gam = params.w;
     float3 lo = max(mean - gam * sigma, mn);
     float3 hi = min(mean + gam * sigma, mx);
+    float widen = MABA_TSR_STILL * saturate(1.0 - disp / MABA_TSR_DEPTH_MOTION);
+    lo -= widen;
+    hi += widen;
     float2 hpos = clamp(puv * outInfo.xy, 0.5, outInfo.xy - 0.5);
+#if MABA_TSR_HISTORY_CUBIC
+    float4 hs = MabaTsrCubic(histTex, sampLinear, hpos, outInfo);
+#else
     float4 hs = histTex.SampleLevel(sampLinear, hpos * outInfo.zw, 0);
+#endif
     float3 hist = clamp(MabaTsrToYCoCg(hs.rgb), lo, hi);
 
     // Weighted running average: a frame counts in proportion to how close its samples were. There

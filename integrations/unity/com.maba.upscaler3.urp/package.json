@@ -1,0 +1,14 @@
+{
+  "name": "com.maba.upscaler3.urp",
+  "version": "3.0.0-pre.2",
+  "displayName": "MABA Upscaler 3 for URP (pre-alpha)",
+  "description": "MABA's temporal super-resolution as an upscaler of the Universal Render Pipeline: Render Graph, per-pixel motion vectors, HDR input before post-processing. With it the frame generation shader that follows per-pixel motion.",
+  "unity": "6000.3",
+  "dependencies": {
+    "com.unity.render-pipelines.core": "17.3.0",
+    "com.unity.render-pipelines.universal": "17.3.0"
+  },
+  "keywords": [ "upscaler", "mobile", "performance", "resolution", "temporal", "super-resolution", "urp" ],
+  "author": { "name": "MABA Studios and contributors" },
+  "license": "Apache-2.0"
+}

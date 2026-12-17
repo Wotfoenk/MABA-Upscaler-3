@@ -2,6 +2,10 @@
 
 Temporal upscaling and Frame Generation for low-end GPUs, with plugins for **Godot 4**, **Unity** and **Unreal Engine**.
 
+> **This is a fork** of [MABA-Studios321/MABA-Upscaler-3](https://github.com/MABA-Studios321/MABA-Upscaler-3). It adds a package for
+> Unity's URP and options of the HLSL resolve that fix the history of a camera moving forward and of thin lines at rest. The
+> options are off in the other integrations, which are unchanged.
+
 The scene is rendered at a lower resolution with a sub-pixel camera jitter. A resolve pass at output resolution then accumulates the jittered samples over time (reprojected with the camera motion, rejected where depth disagrees, clamped to the local colour range) and a light sharpen finishes the image. Frame Generation shows extra frames between rendered ones, and a built-in governor switches it off whenever it would not show more frames per second than leaving it off.
 
 > **Status: pre-alpha.** Everything here has been measured on the machines named below, and the table in [What is verified](#what-is-verified) says exactly what has and has not run. Please read it before relying on any part of the project.
@@ -21,6 +25,7 @@ The scene is rendered at a lower resolution with a sub-pixel camera jitter. A re
 |---|---|---|
 | Godot 4 | Copy `integrations/godot/addons/maba_upscaler3` into your project's `addons/`, enable the plugin, add a `Maba3Upscaler` node to a scene with a `Camera3D`. | [README](integrations/godot/addons/maba_upscaler3/README.md) |
 | Unity 2021.3+ | Package Manager > *Add package from disk* > `integrations/unity/com.maba.upscaler3/package.json`, then *Tools > MABA Upscaler > Add to Main Camera*. | [README](integrations/unity/com.maba.upscaler3/README.md) |
+| Unity 6000.3+, URP | Package Manager > *Add package from disk* > `integrations/unity/com.maba.upscaler3.urp/package.json`, then choose it as the *Upscaling Filter* of the URP asset. Render Graph, HDR, URP's motion vectors. | [README](integrations/unity/com.maba.upscaler3.urp/README.md) |
 | Unreal Engine 5 | Copy `integrations/unreal/UE5/MabaUpscaler3` into `YourProject/Plugins/` and rebuild. | [README](integrations/unreal/UE5/MabaUpscaler3/README.md) |
 | Unreal Engine 4 | Copy `integrations/unreal/UE4/MabaUpscaler3` into `YourProject/Plugins/` and rebuild. **Not yet compiled**: expect to fix a small error on the first build. | [README](integrations/unreal/UE4/MabaUpscaler3/README.md) |
 | Android test app | `powershell -File test\android\build.ps1 -Install` | [test/android](test/android) |
@@ -45,7 +50,7 @@ Test machines: Godot and Unreal on an NVIDIA RTX 5050 (Windows 11); the Android 
 - **Frame Generation re-projects the camera only.** Objects that move on their own update at the rendered rate, so at 2x they step at half the displayed rate. Mobile Frame Generation (the Android app) uses a different method with per-pixel motion vectors.
 - **Measured gains are modest.** On a phone, the temporal resolve adds about 2 dB over spatial upscaling on calm scenes and about 0.2 dB in motion. Frame Generation 2x gives about 1.5x the frame rate, not 2x, because generated frames still cost GPU time.
 - **Unreal:** lit testing was done on the engine's template map only; real game content is untested. Versions 5.0–5.5 are untested, and 4.26/4.27 have never been compiled.
-- **Unity:** never run in the editor, so no rendered output has been checked yet.
+- **Unity:** `com.maba.upscaler3` was never run in the editor, so no rendered output of it has been checked yet. `com.maba.upscaler3.urp` runs in the editor, with measurements in its README, and was not run on a phone.
 - **Windows only** for the tested builds.
 
 Not sure whether it will work for your project? Try it and report what happens with the [first-run report template](.github/ISSUE_TEMPLATE/first_run_report.md).
@@ -57,6 +62,7 @@ Not sure whether it will work for your project? Try it and report what happens w
 | `src/` | The reference algorithm: temporal resolve (GLSL ES 3.0 and HLSL), spatial upscaler, Frame Generation warp and governor, dynamic resolution controller. |
 | `integrations/godot/` | Godot 4 addon. |
 | `integrations/unity/com.maba.upscaler3/` | Unity package (built-in and URP). |
+| `integrations/unity/com.maba.upscaler3.urp/` | Unity package for URP 17.3+: the temporal resolve as a URP upscaler, Frame Generation with per-pixel motion vectors. |
 | `integrations/unreal/UE5/` | Unreal Engine 5 plugin (5.0–5.8). |
 | `integrations/unreal/UE4/` | Unreal Engine 4 plugin (4.26–4.27). |
 | `test/` | Automated checks and engine test scripts. |

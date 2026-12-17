@@ -24,7 +24,9 @@ Step "engine copies match the canonical sources in src/ (and UE4 matches UE5)" {
     $pairs = @(
         @("src\maba_tsr.hlsl", "integrations\unity\com.maba.upscaler3\Runtime\Resources\Maba3Shaders\MabaTsr.hlsl"),
         @("src\maba_fg_warp.hlsl", "integrations\unity\com.maba.upscaler3\Runtime\Resources\Maba3Shaders\MabaFgWarp.hlsl"),
-        @("src\maba_upscaler.hlsl", "integrations\unity\com.maba.upscaler3\Runtime\Resources\Maba3Shaders\MabaCore.hlsl"))
+        @("src\maba_upscaler.hlsl", "integrations\unity\com.maba.upscaler3\Runtime\Resources\Maba3Shaders\MabaCore.hlsl"),
+        @("src\maba_tsr.hlsl", "integrations\unity\com.maba.upscaler3.urp\Shaders\MabaTsr.hlsl"),
+        @("src\maba_framegen.hlsl", "integrations\unity\com.maba.upscaler3.urp\Shaders\MabaFrameGen.hlsl"))
     foreach ($ue in "UE5", "UE4") {
         $p = "integrations\unreal\$ue\MabaUpscaler3"
         $pairs += @(

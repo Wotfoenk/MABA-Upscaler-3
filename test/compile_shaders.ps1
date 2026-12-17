@@ -105,8 +105,21 @@ $variants += @(
     @{ Name = "hlsl-tsr";            Hlsl = $true; Entry = "Resolve"; Body = $hlslTsr },
     @{ Name = "hlsl-tsr-reversed";   Hlsl = $true; Entry = "Resolve"; Body = "#define MABA_TSR_DEPTH_MODE 1`n#define MABA_TSR_Y_DOWN 1`n" + $hlslTsr },
     @{ Name = "hlsl-tsr-camera-vel"; Hlsl = $true; Entry = "Resolve"; Body = "#define MABA_TSR_VELOCITY_TEX 0`n" + $hlslTsr },
+    @{ Name = "hlsl-tsr-hdr-dilate"; Hlsl = $true; Entry = "Resolve"; Body = "#define MABA_TSR_DEPTH_MODE 2`n#define MABA_TSR_LINEAR_DEPTH(d) (1.0 / max(d, 1e-7))`n#define MABA_TSR_DILATE 1`n#define MABA_TSR_ENCODE(c) sqrt((c) / (1.0 + max((c).r, max((c).g, (c).b))))`n" + $hlslTsr },
+    @{ Name = "hlsl-tsr-hidden";     Hlsl = $true; Entry = "Resolve"; Body = "#define MABA_TSR_REJECT_HIDDEN 1`n#define MABA_TSR_STILL 0.1`n#define MABA_TSR_HISTORY_CUBIC 1`n" + $hlslTsr },
     @{ Name = "hlsl-tsr-present";    Hlsl = $true; Entry = "Present"; Body = $hlslTsr }
 )
+$hlslFrameGen = @'
+Texture2D color; Texture2D motion; SamplerState samp;
+float2 MabaFgVelocity(int2 p) { return motion.Load(int3(p, 0)).rg; }
+float MabaFgDistance(int2 p) { return motion.Load(int3(p, 0)).b; }
+float3 MabaFgColor(float2 uv) { return color.SampleLevel(samp, uv, 0).rgb; }
+float MabaFgPreviousDistance(int2 p) { return motion.Load(int3(p, 0)).a; }
+float3 MabaFgPreviousColor(float2 uv) { return color.SampleLevel(samp, uv, 0).rgb; }
+#include "maba_framegen.hlsl"
+float4 size;
+float4 Frag(float4 pos : SV_Position) : SV_Target { return float4(MabaFrameGen(pos.xy / size.xy, size.xy, 0.5), 1.0); }
+'@
 $hlslFgWarp = @"
 #include "maba_fg_warp.hlsl"
 Texture2D A; Texture2D D; SamplerState L; float4x4 M0; float4x4 M1; float4x4 M2; float4x4 M3; float4 Ou;
@@ -117,6 +130,8 @@ $variants += @(
     @{ Name = "hlsl-fgwarp-reversed"; Hlsl = $true; Entry = "Frag"; Body = "#define MABA_FG_DEPTH_MODE 1`n#define MABA_FG_Y_DOWN 1`n" + $hlslFgWarp }
 )
 $variants += @(
+    @{ Name = "hlsl-framegen";         Hlsl = $true; Entry = "Frag"; Body = $hlslFrameGen },
+    @{ Name = "hlsl-framegen-history"; Hlsl = $true; Entry = "Frag"; Body = "#define MABA_FG_HISTORY 1`n" + $hlslFrameGen },
     @{ Name = "hlsl-fast";     Hlsl = $true; Entry = "Fast";    Body = $hlslUpscaler },
     @{ Name = "hlsl-quality";  Hlsl = $true; Entry = "Quality"; Body = $hlslUpscaler },
     @{ Name = "hlsl-temporal"; Hlsl = $true; Entry = "Frag";    Body = $hlslTemporal }
