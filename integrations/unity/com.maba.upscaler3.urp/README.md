@@ -21,6 +21,20 @@ What is different from the component:
 3. On the camera, choose *Anti-aliasing > Temporal (TAA)*. URP then jitters the camera and draws motion vectors; its own TAA pass
    is replaced by the upscaler.
 
+**Player builds.** URP creates upscalers by reflection, and code stripping removes constructors nobody calls. This package keeps
+its own. Unity's `STPIUpscaler`, which the define registers too, does not: with *Managed Stripping Level* High on IL2CPP (Unity
+6000.4) every frame throws `Constructor on type 'STPIUpscaler' not found` and the screen stays black. Until Unity keeps it, add
+`[UnityEngine.Scripting.Preserve]` to that constructor in an embedded copy of `com.unity.render-pipelines.core`, or a `link.xml`
+in `Assets` (this way has not been tried here):
+
+```xml
+<linker>
+  <assembly fullname="Unity.RenderPipelines.Core.Runtime">
+    <type fullname="STPIUpscaler" preserve="all" />
+  </assembly>
+</linker>
+```
+
 | Option | Meaning |
 |---|---|
 | `sharpness` | Sharpening of the shown image in a second pass, 0 to 1. 0 removes the pass |
@@ -50,7 +64,20 @@ Two options of the core make the difference, both described at the top of `MabaT
 - `MABA_TSR_STILL`. A line thinner than a texel is missing from the 2x2 texels around in some phases of the jitter, and the
   clamp erased it from the history. The clamp is wider for pixels that rest.
 
-The resolve takes 12.8 cycles per output pixel on a Mali-G52 by Arm's offline compiler, the sharpening 4.9.
+The resolve takes 12.8 cycles per output pixel on a Mali-G52 by Arm's offline compiler, the sharpening 4.9. Measured in a
+game on a phone with a Mali-G52 MC2, output 1600x720, the whole frame in millions of GPU cycles (load times clock, the spread
+of two runs):
+
+| | 50 % | 70 % |
+|---|---|---|
+| bilinear, no anti-aliasing | 12.7 | 18.3 |
+| URP's TAA, then bilinear | 15.5 - 17.6 | 22.5 |
+| this package | 38 - 41 | 42 |
+| this package, `sharpness` 0 and `dilate` off | 32.5 | 37 |
+
+That is too dear for such a GPU: it has about 30 at 30 fps. Part of the difference is not the upscaler's own: after it,
+post-processing runs at the output resolution. On an Adreno 750 at 2340x1080 the frame with the package at 50 - 70 % took no
+more than one without it at 85 %.
 
 Memory: two half float colour textures and two 32-bit depth textures at output resolution per camera (24 bytes per
 pixel). They are released when the camera has not rendered for 30 frames.
@@ -79,7 +106,9 @@ and what a moving object uncovers is filled with the background next to it.
 - Runs in the Unity 6000.4 editor, URP 17.4, Play Mode on Windows with Direct3D 12: both passes of the upscaler, the kept
   motion, the generated frame.
 - The shaders compile for Vulkan with glslc (`test/compile_shaders.ps1`, the core alone) and dxc.
-- **Not run on a phone yet**, and not in a player build.
+- The upscaler runs in an IL2CPP player on Android with Vulkan, on a Mali-G52 MC2 and an Adreno 750. Only a scene at rest was
+  looked at there.
+- **Not run on a phone yet**: the frame generation.
 
 ## Limits
 

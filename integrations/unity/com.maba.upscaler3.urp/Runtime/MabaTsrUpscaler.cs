@@ -57,6 +57,7 @@ namespace Maba3.Urp
             public TextureHandle historyDepth;
         }
 
+        [UnityEngine.Scripting.Preserve] // called by reflection only, a stripped player would lose it
         public MabaTsrUpscaler(MabaTsrOptions options)
         {
             m_Options = options ? options : ScriptableObject.CreateInstance<MabaTsrOptions>(); // the URP asset has none yet
