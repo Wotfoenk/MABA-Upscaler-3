@@ -74,8 +74,9 @@ of two runs):
 | URP's TAA, then bilinear | 15.5 - 17.6 | 22.5 |
 | this package | 38 - 41 | 42 |
 | this package, `sharpness` 0 and `dilate` off | 32.5 | 37 |
+| URP's STP | 32.7 | 43.3 |
 
-That is too dear for such a GPU: it has about 30 at 30 fps. Part of the difference is not the upscaler's own: after it,
+Both temporal upscalers are too dear for such a GPU: it has about 30 at 30 fps. Part of the difference is not the upscaler's own: after it,
 post-processing runs at the output resolution. On an Adreno 750 at 2340x1080 the frame with the package at 50 - 70 % took no
 more than one without it at 85 %.
 
